@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>○× / 五目並べ</title>
+<style>
+:root { --bg:#5fd0c5; --cell:64px; }
+body { margin:0; font-family: system-ui, -apple-system, Arial, sans-serif; background: var(--bg); color:#033; position:relative;}
+.wrap{max-width:900px;margin:0 auto;padding:12px;}
+h1{margin:6px 0 10px;}
+.bar{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:8px}
+select,button{padding:10px;border-radius:10px;border:0;font-size:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.board{display:grid;gap:6px;justify-content:center;margin:12px 0; user-select:none}
+.cell{width:var(--cell);height:var(--cell);background:#eafffb;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:800;cursor:pointer}
+.cell.disabled{pointer-events:none;opacity:.6}
+.hud{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.win{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center}
+.win .card{background:#fff;border-radius:18px;padding:18px 22px;min-width:260px;text-align:center}
+.big{font-size:28px;font-weight:900;margin:6px 0}
+.confetti{position:absolute;width:12px;height:12px;border-radius:50%;background:gold;animation:fly 1s ease-out forwards;opacity:1; left:50%; top:50%;}
+@keyframes fly{
+  0%{transform:translate(0,0) scale(0);}
+  50%{transform:translate(var(--x),var(--y)) scale(1.5);}
+  100%{transform:translate(var(--x),var(--y)) scale(1);opacity:0;}
+}
+.score{font-weight:700}
+.thinking{opacity:.7}
+.hide{display:none}
+.version{position:fixed;right:6px;bottom:6px;font-size:12px;color:#fff;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>○× / 五目並べ</h1>
+  <div class="bar">
+    <select id="lang">
+      <option value="ja">日本語</option>
+      <option value="en">English</option>
+    </select>
+    <select id="mode">
+      <option value="pvp">友達対戦</option>
+      <option value="ai">AI対戦</option>
+    </select>
+  </div>
+  <div class="row">
+    <select id="game">
+      <option value="3">3目並べ</option>
+      <option value="5">五目並べ</option>
+    </select>
+    <select id="level">
+      <option value="beginner">初心者</option>
+      <option value="normal">中級者</option>
+      <option value="advanced">上級者</option>
+      <option value="pro">プロ</option>
+      <option value="oni">鬼</option>
+    </select>
+    <select id="firstTurn">
+      <option value="○">先攻: ○</option>
+      <option value="×">先攻: ×</option>
+    </select>
+    <button id="reset">リセット</button>
+  </div>
+  <div class="hud">
+    <div id="turn">○の番</div>
+    <div id="score" class="score">連勝: 0</div>
+    <div id="thinking" class="thinking hide">AI 思考中…</div>
+  </div>
+  <div id="board" class="board"></div>
+</div>
+
+<div class="win" id="win">
+  <div class="card">
+    <div id="winText" class="big">○の勝利</div>
+    <div class="row" style="justify-content:center">
+      <button id="rematch">再戦</button>
+      <button id="quit">終了</button>
+    </div>
+  </div>
+</div>
+
+<div class="version">v1.6.5</div>
+
+<script>
+const t = {
+  ja:{
+    pvp:"友達対戦", ai:"AI対戦", ttt:"3目並べ", gomoku:"五目並べ",
+    beginner:"初心者", normal:"中級者", advanced:"上級者", pro:"プロ", oni:"鬼",
+    turn:o=>`${o}の番`, win:o=>`${o}の勝利`, thinking:"AI 思考中…", streak:s=>`連勝: ${s}`,
+    reset:"リセット", first:"先攻: "
+  },
+  en:{
+    pvp:"Friend VS", ai:"VS AI", ttt:"Tic-Tac-Toe", gomoku:"Gomoku",
+    beginner:"Beginner", normal:"Normal", advanced:"Advanced", pro:"Pro", oni:"Oni",
+    turn:o=>`${o}'s turn`, win:o=>`${o} wins!`, thinking:"AI thinking…", streak:s=>`Win streak: ${s}`,
+    reset:"Reset", first:"First: "
+  }
+};
+
+let lang='ja', size=3, mode='pvp', level='beginner';
+let board=[], turn='○', locked=false, winStreak=0;
+
+const elBoard = document.getElementById('board');
+const elTurn = document.getElementById('turn');
+const elThinking = document.getElementById('thinking');
+const elWin = document.getElementById('win');
+const elWinText = document.getElementById('winText');
+const elScore = document.getElementById('score');
+
+function speak(text){
+  try{
+    const u = new SpeechSynthesisUtterance(text.replace(/×/g,'バツ'));
+    u.lang = lang==='ja'?'ja-JP':'en-US';
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+
+function applyLang(){
+  const L=t[lang];
+  document.querySelector('#mode option[value="pvp"]').textContent=L.pvp;
+  document.querySelector('#mode option[value="ai"]').textContent=L.ai;
+  document.querySelector('#game option[value="3"]').textContent=L.ttt;
+  document.querySelector('#game option[value="5"]').textContent=L.gomoku;
+  const lv=document.getElementById('level');
+  lv.options[0].textContent=L.beginner;
+  lv.options[1].textContent=L.normal;
+  lv.options[2].textContent=L.advanced;
+  lv.options[3].textContent=L.pro;
+  lv.options[4].textContent=L.oni;
+  document.getElementById('reset').textContent=L.reset;
+  const ft=document.getElementById('firstTurn');
+  ft.options[0].textContent=L.first+'○';
+  ft.options[1].textContent=L.first+'×';
+  elThinking.textContent=L.thinking;
+}
+
+function init(){
+  board = Array(size*size).fill('');
+  elBoard.style.gridTemplateColumns = `repeat(${size}, var(--cell))`;
+  elBoard.innerHTML='';
+  board.forEach((_,i)=>{
+    const d=document.createElement('div');
+    d.className='cell';
+    d.onclick=()=>onTap(i);
+    elBoard.appendChild(d);
+  });
+  turn = document.getElementById('firstTurn').value;
+  locked=false;
+  updateTurnText(); speak(t[lang].turn(turn));
+  elWin.style.display='none';
+  if(mode==='ai' && turn==='×') aiMove();
+}
+
+function updateTurnText(){ elTurn.textContent = t[lang].turn(turn); }
+
+function onTap(i){
+  if(locked || board[i]) return;
+  board[i]=turn;
+  elBoard.children[i].textContent=turn;
+  const res=checkWin();
+  if(res){ onWin(res); return; }
+  turn = turn==='○'?'×':'○';
+  updateTurnText(); speak(t[lang].turn(turn));
+  if(mode==='ai' && turn==='×') aiMove();
+}
+
+function aiMove(){
+  locked=true; elThinking.classList.remove('hide');
+  setTimeout(()=>{
+    const idx = pickMoveByLevel();
+    board[idx]='×';
+    elBoard.children[idx].textContent='×';
+    elThinking.classList.add('hide');
+    const res=checkWin();
+    if(res){ onWin(res); return; }
+    turn='○'; locked=false;
+    updateTurnText(); speak(t[lang].turn(turn));
+  },350);
+}
+
+// 鬼レベルのAI強化
+function pickMoveByLevel(){
+  const empties = board.map((v,i)=>v?null:i).filter(v=>v!==null);
+  if(level==='oni' && empties.length>0){
+    // 勝てる手優先
+    for(const idx of empties){
+      board[idx]='×';
+      if(checkWin() === '×'){ board[idx]=''; return idx; }
+      board[idx]='';
+    }
+    // 相手の勝利阻止
+    for(const idx of empties){
+      board[idx]='○';
+      if(checkWin() === '○'){ board[idx]=''; return idx; }
+      board[idx]='';
+    }
+  }
+  return empties[Math.floor(Math.random()*empties.length)];
+}
+
+function getLines(){
+  const lines=[], N=size, need=size===3?3:5;
+  for(let r=0;r<N;r++) for(let c=0;c<=N-need;c++) lines.push([...Array(need)].map((_,k)=>r*N+(c+k)));
+  for(let c=0;c<N;c++) for(let r=0;r<=N-need;r++) lines.push([...Array(need)].map((_,k)=>(r+k)*N+c));
+  for(let r=0;r<=N-need;r++){
+    for(let c=0;c<=N-need;c++){
+      lines.push([...Array(need)].map((_,k)=>(r+k)*N+(c+k)));
+      lines.push([...Array(need)].map((_,k)=>(r+need-1-k)*N+(c+k)));
+    }
+  }
+  return lines;
+}
+
+function checkWin(force){
+  const lines = getLines();
+  for(const line of lines){
+    const a=line.map(i=>board[i]);
+    if(a.every(v=>v && v===a[0])) return a[0];
+  }
+  if(board.every(v=>v)) return 'draw';
+  return force?false:null;
+}
+
+function onWin(w){
+  locked=true;
+  if(w!=='draw') createConfetti();
+  if(w==='draw'){ 
+    elWinText.textContent = lang==='ja'?'引き分け':'Draw'; 
+    winStreak=0; 
+  }
+  else{ 
+    elWinText.textContent = t[lang].win(w); 
+    if(w==='○') winStreak++; else winStreak=0; 
+  }
+  elScore.textContent=t[lang].streak(winStreak);
+  elWin.style.display='flex';
+}
+
+function createConfetti(){
+  for(let i=0;i<30;i++){
+    const c=document.createElement('div');
+    c.className='confetti';
+    c.style.setProperty('--x', (Math.random()*300-150)+'px');
+    c.style.setProperty('--y', (Math.random()*-300)+'px');
+    document.body.appendChild(c);
+    setTimeout(()=>c.remove(),1000);
+  }
+}
+
+document.getElementById('lang').onchange=e=>{lang=e.target.value; applyLang();};
+document.getElementById('mode').onchange=e=>{mode=e.target.value; init();};
+document.getElementById('game').onchange=e=>{size=+e.target.value; init();};
+document.getElementById('level').onchange=e=>{level=e.target.value;};
+document.getElementById('firstTurn').onchange=e=>{init();};
+document.getElementById('reset').onclick=()=>init();
+document.getElementById('rematch').onclick=()=>init();
+document.getElementById('quit').onclick=()=>{ elWin.style.display='none'; };
+
+applyLang(); init();
+</script>
+</body>
+</html>
+>
